@@ -232,6 +232,8 @@ def run(client, cfg, now, out_path, local_tz):
             entry = {"id": c["id"], "name": normalize.clip(c["name"], normalize.NAME_LIMIT), "color": c["color"]}
             if c.get("googleAccount"):
                 entry["googleAccount"] = c["googleAccount"]
+            if c.get("caldavAccount"):
+                entry["caldavAccount"] = c["caldavAccount"]
             # What the form offers that this calendar cannot store.
             if c.get("lacks"):
                 entry["lacks"] = list(c["lacks"])

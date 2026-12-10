@@ -495,18 +495,11 @@ class TestWrites(unittest.TestCase):
     def test_an_edit_made_elsewhere_in_between_is_refused(self):
         client = make_client(self.server)
         current = client.get(PERSONAL, "lone-1")
-        real_http = self.server.__call__
-
-        def racing(method, url, headers, data):
-            if method == "PUT":
-                # Someone saves on the phone between the read and the write.
-                self.server.put(PERSONAL, "lone-1.ics", LONE)
-            return real_http(method, url, headers, data)
-
-        client = make_client(racing)
+        # The patch is based on the version read by this Save command.
+        self.server.put(PERSONAL, "lone-1.ics", LONE.replace("SUMMARY:Dentist", "SUMMARY:Phone edit"))
         with self.assertRaises(caldav.CaldavConflict):
             client.update(PERSONAL, "lone-1", {"summary": "Mine"})
-        self.assertIn("SUMMARY:Dentist", self.stored("lone-1.ics"))
+        self.assertIn("SUMMARY:Phone edit", self.stored("lone-1.ics"))
         self.assertEqual(current["summary"], "Dentist")
 
     def test_editing_one_occurrence_adds_an_override(self):

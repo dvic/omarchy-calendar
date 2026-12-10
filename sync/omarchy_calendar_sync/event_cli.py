@@ -18,6 +18,7 @@ from pathlib import Path
 
 from . import config as config_module
 from . import budget, cli, contract, event_form, writes
+from .caldav import Caldav
 from .errors import EventNotFound, SyncError
 from .gws import GwsAuthError, GwsSignInError
 from .localzone import resolve_local_timezone
@@ -66,6 +67,8 @@ def perform(raw, cfg, client, doc_path, tz, start_sync=start_background_sync, sy
     try:
         request = writes.parse_request(raw, [c.get("id") for c in writable])
         calendar = next(c for c in writable if c.get("id") == request["calendarId"])
+        if isinstance(client, Caldav) and calendar.get("caldavAccount"):
+            client.use_synced_route(calendar)
         if request["action"] == "get":
             return 0, {"ok": True, "event": _get(client, request, tz)}
         event_id, resource, series = _write(client, request, tz)

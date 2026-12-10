@@ -35,6 +35,7 @@ import urllib.parse
 import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from xml.sax.saxutils import escape
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -588,6 +589,7 @@ class Caldav:
         self._password_command = password_command or _run_password_command
         self._local_tz = local_tz if local_tz is not None else resolve_local_timezone()
         self._passwords = {}
+        self._read_for_change = {}
         # Calendar id -> account, filled by calendars().
         self._owners = {}
         # (url, username) -> the origins that get the password. See _servers.
@@ -637,7 +639,22 @@ class Caldav:
         if failures and not found:
             # Every account failed. Writing an empty file would wipe the panel.
             raise CaldavError("; ".join(failures))
+        if len(self._accounts) > 1 and not failures:
+            counts = Counter(c["id"] for c in found)
+            for calendar in found:
+                cid = calendar["id"]
+                owner = self._owners[cid]
+                if counts[cid] == 1 and _origin(owner["url"]) == _origin(cid):
+                    calendar["caldavAccount"] = owner["username"]
         return sorted(found, key=lambda calendar: calendar["name"])
+
+    def use_synced_route(self, calendar):
+        # A cached hint must never authorize a different host to receive a
+        # password. Delegated hosts and ambiguous logins need live discovery.
+        owners = [a for a in self._accounts if a["username"] == calendar.get("caldavAccount")
+                  and _origin(a["url"]) == _origin(calendar["id"])]
+        if len(owners) == 1:
+            self._owners[calendar["id"]] = owners[0]
 
     def events(self, calendar_id, time_min, time_max):
         _icalendar, rie = _load_libs()
@@ -675,7 +692,10 @@ class Caldav:
 
     def get(self, calendar_id, event_id):
         uid, token = split_id(event_id)
-        _href, _etag, calendar = self._find(calendar_id, uid)
+        self._read_for_change.clear()
+        href, etag, calendar = self._find(calendar_id, uid)
+        if etag:
+            self._read_for_change[calendar_id, uid] = href, etag, calendar
         if not token:
             master = master_of(calendar) or _events_of(calendar)[0]
             return master_resource(master, self._local_tz, self._identity_for(calendar_id))
@@ -736,7 +756,8 @@ class Caldav:
 
     def _change(self, calendar_id, event_id, body):
         uid, token = split_id(event_id)
-        href, etag, calendar = self._find(calendar_id, uid)
+        resource = self._read_for_change.pop((calendar_id, uid), None)
+        href, etag, calendar = resource or self._find(calendar_id, uid)
         if not token:
             target = master_of(calendar) or _events_of(calendar)[0]
             before = target["DTSTART"].dt
